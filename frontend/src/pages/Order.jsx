@@ -3,29 +3,44 @@ import { Link } from 'react-router-dom';
 import { useProducts } from '../context/ProductsContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useAccount } from '../context/AccountContext.jsx';
+import { useToast } from '../context/ToastContext.jsx';
 import usePageMeta from '../hooks/usePageMeta.js';
 import PageHeader from '../components/PageHeader.jsx';
 import ProductImage from '../components/ProductImage.jsx';
+import CartTotals from '../components/CartTotals.jsx';
 import LoadState from '../components/LoadState.jsx';
 import { formatPrice, pluralize } from '../utils/price.js';
-import { company, DELIVERY_PRICE, FREE_DELIVERY_FROM } from '../data/company.js';
+import { company, FREE_DELIVERY_FROM } from '../data/company.js';
 
 const PHONE_RE = /^\+?[78][\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const payments = [
-  { value: 'card', icon: 'bi-credit-card', title: 'Картой при получении', text: 'Курьеру или на кассе' },
-  { value: 'sbp', icon: 'bi-qr-code', title: 'СБП при получении', text: 'Оплата по QR-коду' },
-  { value: 'cash', icon: 'bi-cash-coin', title: 'Наличными', text: 'Курьеру или на кассе' }
+  { value: 'card', icon: 'bi-credit-card', title: 'Банковская карта', text: 'Через терминал' },
+  { value: 'sbp', icon: 'bi-qr-code', title: 'СБП', text: 'По QR-коду' },
+  { value: 'cash', icon: 'bi-cash-coin', title: 'Наличные', text: 'Можно указать сумму для сдачи' }
 ];
 
-// Проверка полей формы. Возвращает объект { поле: текст ошибки }.
-function validate(values) {
+function parseCashCents(value) {
+  const amount = value.trim();
+  if (!amount) return null;
+  if (!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/.test(amount)) return NaN;
+  const cents = Math.round(Number(amount.replace(/\s/g, '').replace(',', '.')) * 100);
+  return Number.isSafeInteger(cents) ? cents : NaN;
+}
+
+function validate(values, total) {
   const errors = {};
   if (values.name.trim().length < 2) errors.name = 'Введите имя — не короче 2 символов.';
   if (!PHONE_RE.test(values.phone.trim())) errors.phone = 'Введите телефон в формате +7 (900) 000-00-00.';
-  if (!EMAIL_RE.test(values.email.trim())) errors.email = 'Введите почту, например name@mail.ru — на неё придёт подтверждение.';
+  if (!EMAIL_RE.test(values.email.trim())) errors.email = 'Введите почту в формате name@mail.ru.';
   if (values.delivery === 'courier' && values.address.trim().length < 8) errors.address = 'Укажите адрес: улицу, дом и квартиру.';
+  if (!values.payment) errors.payment = 'Выберите способ оплаты.';
+  if (values.payment === 'cash') {
+    const cashCents = parseCashCents(values.cash);
+    if (Number.isNaN(cashCents)) errors.cash = 'Введите сумму в рублях, например 2500 или 2500,50.';
+    else if (cashCents !== null && cashCents < Math.round(total * 100)) errors.cash = 'Сумма должна быть не меньше суммы заказа.';
+  }
   if (!values.agreement) errors.agreement = 'Нужно согласие на обработку данных.';
   return errors;
 }
@@ -35,9 +50,10 @@ export default function Order() {
   const { status } = useProducts();
   const { lines, totals, clear } = useCart();
   const { user, addOrder } = useAccount();
+  const toast = useToast();
   const [values, setValues] = useState(() => ({
     name: user?.name ?? '', phone: user?.phone ?? '', email: user?.email ?? '',
-    delivery: 'courier', address: user?.address ?? '', payment: 'card', comment: '', agreement: false
+    delivery: 'courier', address: user?.address ?? '', payment: '', cash: '', comment: '', agreement: false
   }));
   const [errors, setErrors] = useState({});
   const [sent, setSent] = useState(null);
@@ -52,18 +68,24 @@ export default function Order() {
   }, [sent]);
 
   const delivery = values.delivery === 'courier' ? totals.delivery : 0;
-  const total = totals.subtotal + delivery;
+  const total = values.delivery === 'courier' ? totals.total : totals.subtotal;
+  const cashCents = values.payment === 'cash' ? parseCashCents(values.cash) : null;
+  const totalCents = Math.round(total * 100);
+  const changeDue = cashCents !== null && cashCents >= totalCents ? (cashCents - totalCents) / 100 : null;
 
   const change = (event) => {
     const { name, value, type, checked } = event.target;
     const next = { ...values, [name]: type === 'checkbox' ? checked : value };
     setValues(next);
-    if (errors[name]) setErrors(validate(next));
+    if (Object.keys(errors).length) {
+      setErrors(validate(next, next.delivery === 'courier' ? totals.total : totals.subtotal));
+    }
   };
 
   const submit = (event) => {
     event.preventDefault();
-    const found = validate(values);
+    if (sent || lines.length === 0) return;
+    const found = validate(values, total);
     setErrors(found);
     const firstError = Object.keys(found)[0];
     if (firstError) {
@@ -79,18 +101,20 @@ export default function Order() {
       deliveryType: values.delivery,
       address: values.delivery === 'courier' ? values.address.trim() : company.address,
       payment: payments.find((p) => p.value === values.payment).title,
+      changeDue,
       contact: { name: values.name.trim(), phone: values.phone.trim(), email: values.email.trim() },
       comment: values.comment.trim()
     });
     setSent(order);
     clear();
+    toast(`Заказ № ${order.id} оформлен`, 'bi-bag-check-fill');
   };
 
-  const field = (name) => ({
+  const field = (name, hint) => ({
     id: `order-${name}`,
     name,
     'aria-invalid': errors[name] ? true : undefined,
-    'aria-describedby': errors[name] ? `order-${name}-error` : undefined
+    'aria-describedby': [hint, errors[name] && `order-${name}-error`].filter(Boolean).join(' ') || undefined
   });
   const error = (name) => errors[name] && <div className="invalid-feedback d-block" id={`order-${name}-error`}>{errors[name]}</div>;
   const invalid = (name) => (errors[name] ? ' is-invalid' : '');
@@ -101,19 +125,21 @@ export default function Order() {
         <PageHeader title="Заказ оформлен" crumbs={[{ to: '/cart', label: 'Корзина' }]} />
         <section className="section pt-4">
           <div className="container">
-            <div className="order-done pop-in" role="status" tabIndex={-1} ref={successRef}>
+            <div className="order-done pop-in" tabIndex={-1} ref={successRef}>
               <span className="order-done__icon" aria-hidden="true"><i className="bi bi-check-lg"></i></span>
               <h2 className="h3">Спасибо, {sent.contact.name}!</h2>
               <p className="order-done__number">Заказ № {sent.id}</p>
               <p>
                 {sent.count} {pluralize(sent.count, 'товар', 'товара', 'товаров')} на сумму <strong>{formatPrice(sent.total)}</strong>.
-                {' '}Менеджер позвонит на номер {sent.contact.phone} в течение 15 минут, чтобы подтвердить заказ.
-                {' '}{sent.deliveryType === 'courier' ? `Доставим по адресу: ${sent.address}.` : `Забрать заказ можно по адресу: ${company.address}.`}
               </p>
+              <p>{sent.deliveryType === 'courier' ? 'Адрес доставки' : 'Адрес самовывоза'} — {sent.address}.</p>
+              <p>
+                Оплата при получении — <strong>{sent.payment}</strong>.
+                {sent.changeDue > 0 && <> Сдача составит <strong>{formatPrice(sent.changeDue)}</strong>.</>}
+              </p>
+              <p className="form-text">Учебный заказ сохранён в этом браузере.</p>
               <div className="d-flex flex-wrap justify-content-center gap-2">
-                {user
-                  ? <Link className="btn btn-primary" to="/account">Мои заказы</Link>
-                  : <Link className="btn btn-primary" to="/account">Создать кабинет и следить за заказом</Link>}
+                {user && <Link className="btn btn-primary" to="/account">Мои заказы</Link>}
                 <Link className="btn btn-outline-primary" to="/catalog">Продолжить покупки</Link>
               </div>
             </div>
@@ -125,7 +151,7 @@ export default function Order() {
 
   return (
     <>
-      <PageHeader title="Оформление заказа" crumbs={[{ to: '/cart', label: 'Корзина' }]} subtitle="Проверьте данные — менеджер позвонит для подтверждения" />
+      <PageHeader title="Оформление заказа" crumbs={[{ to: '/cart', label: 'Корзина' }]} subtitle="Укажите получателя, способ получения и оплаты" />
       <section className="section pt-4">
         <div className="container">
           <LoadState />
@@ -173,7 +199,7 @@ export default function Order() {
                     <div className="delivery-options">
                       <label className={`delivery-option ${values.delivery === 'courier' ? 'is-active' : ''}`}>
                         <input type="radio" name="delivery" value="courier" className="form-check-input" checked={values.delivery === 'courier'} onChange={change} />
-                        <span><strong>Курьером</strong><small>1–2 дня · {totals.delivery ? formatPrice(DELIVERY_PRICE) : 'бесплатно'}</small></span>
+                        <span><strong>Курьером</strong><small>1–2 дня · {totals.delivery ? formatPrice(totals.delivery) : 'бесплатно'}</small></span>
                       </label>
                       <label className={`delivery-option ${values.delivery === 'pickup' ? 'is-active' : ''}`}>
                         <input type="radio" name="delivery" value="pickup" className="form-check-input" checked={values.delivery === 'pickup'} onChange={change} />
@@ -184,7 +210,7 @@ export default function Order() {
                   {values.delivery === 'courier' ? (
                     <div className="mt-3 anim-fade-up" key="courier">
                       <label className="form-label" htmlFor="order-address">Адрес доставки <span className="text-danger" aria-hidden="true">*</span></label>
-                      <input {...field('address')} type="text" className={`form-control${invalid('address')}`} autoComplete="street-address" placeholder="Город, улица, дом, квартира" value={values.address} onChange={change} />
+                      <input {...field('address')} type="text" className={`form-control${invalid('address')}`} autoComplete="street-address" placeholder="Город, улица, дом, квартира" value={values.address} onChange={change} required />
                       {error('address')}
                       {totals.delivery > 0 && <p className="form-text">Бесплатная доставка — при заказе от {formatPrice(FREE_DELIVERY_FROM)}.</p>}
                     </div>
@@ -195,15 +221,32 @@ export default function Order() {
                     </p>
                   )}
 
-                  <fieldset className="mt-5">
-                    <legend className="h4 mb-3">3. Оплата</legend>
+                  <fieldset className="mt-5" aria-describedby="order-payment-note">
+                    <legend className="h4 mb-2">3. Оплата <span className="text-danger" aria-hidden="true">*</span></legend>
+                    <p className="form-text mb-3" id="order-payment-note">
+                      Оплата при получении {values.delivery === 'courier' ? 'у курьера' : 'в магазине'}.
+                    </p>
                     <div className="delivery-options delivery-options--3">
                       {payments.map((p) => (
                         <label key={p.value} className={`delivery-option ${values.payment === p.value ? 'is-active' : ''}`}>
-                          <input type="radio" name="payment" value={p.value} className="form-check-input" checked={values.payment === p.value} onChange={change} />
+                          <input type="radio" name="payment" value={p.value} className={`form-check-input${invalid('payment')}`} checked={values.payment === p.value} onChange={change} required aria-invalid={errors.payment ? true : undefined} aria-describedby={errors.payment ? 'order-payment-error' : undefined} />
                           <span><strong><i className={`bi ${p.icon} me-1`} aria-hidden="true"></i>{p.title}</strong><small>{p.text}</small></span>
                         </label>
                       ))}
+                    </div>
+                    {error('payment')}
+                    <div className="payment-details mt-3">
+                      <p className="payment-details__total" aria-live="polite" aria-atomic="true">При получении к оплате <strong>{formatPrice(total)}</strong></p>
+                      {values.payment === 'cash' && (
+                        <div className="mt-3">
+                          <label className="form-label" htmlFor="order-cash">С какой суммы подготовить сдачу</label>
+                          <input {...field('cash', 'order-cash-note')} type="text" inputMode="decimal" className={`form-control${invalid('cash')}`} placeholder="Например, 2500" value={values.cash} onChange={change} />
+                          {error('cash')}
+                          <p className="form-text mb-0" id="order-cash-note" aria-live="polite">
+                            {changeDue !== null ? <>Сдача составит <strong>{formatPrice(changeDue)}</strong>.</> : 'Оставьте поле пустым, если сдача не нужна.'}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </fieldset>
 
@@ -216,7 +259,7 @@ export default function Order() {
                     <label className="form-check-label" htmlFor="order-agreement">Согласен на обработку персональных данных и с <Link to="/contacts#privacy">политикой конфиденциальности</Link> <span className="text-danger" aria-hidden="true">*</span></label>
                     {error('agreement')}
                   </div>
-                  <button type="submit" className="btn btn-primary btn-lg mt-4 w-100 w-md-auto">Подтвердить заказ на {formatPrice(total)}</button>
+                  <button type="submit" className="btn btn-primary btn-lg mt-4 w-100">Подтвердить заказ на {formatPrice(total)}</button>
                 </form>
               </div>
 
@@ -227,22 +270,18 @@ export default function Order() {
                     <Link to="/cart" className="small">Изменить</Link>
                   </div>
                   <ul className="list-unstyled summary__items">
-                    {lines.map(({ product, qty }) => (
+                    {lines.map(({ product, qty, amount }) => (
                       <li className="summary__product" key={product.id}>
                         <ProductImage product={product} sizes="56px" className="summary__image" alt="" />
                         <div>
                           <p className="summary__name">{product.title}</p>
                           <p className="summary__price">{qty} × {formatPrice(product.price)}</p>
                         </div>
+                        <strong className="summary__amount">{formatPrice(amount)}</strong>
                       </li>
                     ))}
                   </ul>
-                  <dl className="summary__rows">
-                    <div><dt>Товары ({totals.count})</dt><dd>{formatPrice(totals.subtotal)}</dd></div>
-                    {totals.savings > 0 && <div className="summary__savings"><dt>Ваша выгода</dt><dd>{formatPrice(totals.savings)}</dd></div>}
-                    <div><dt>Доставка</dt><dd>{delivery ? formatPrice(delivery) : 'Бесплатно'}</dd></div>
-                    <div className="summary__total"><dt>Итого</dt><dd key={total} className="value-flash">{formatPrice(total)}</dd></div>
-                  </dl>
+                  <CartTotals totals={totals} delivery={delivery} total={total} deliveryLabel={values.delivery === 'courier' ? 'Доставка курьером' : 'Самовывоз'} />
                 </aside>
               </div>
             </div>

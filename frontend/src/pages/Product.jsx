@@ -21,18 +21,21 @@ const specValue = (product, name) => product.specs.find(([key]) => key === name)
 
 // Блок покупки: количество и кнопка «В корзину».
 function BuyBox({ product }) {
-  const { add, has, MAX_QTY } = useCart();
+  const { add, items, MAX_QTY } = useCart();
   const [qty, setQty] = useState(1);
   if (!product.isAvailable) {
     return <Link className="btn btn-outline-primary btn-lg" to="/catalog">Выбрать другой товар</Link>;
   }
+  const cartQty = items.find((item) => item.id === product.id)?.qty ?? 0;
+  const remaining = MAX_QTY - cartQty;
+  const quantity = Math.min(qty, remaining);
   return (
     <>
-      <QtyStepper value={qty} max={MAX_QTY} onChange={setQty} />
-      <button type="button" className="btn btn-primary btn-lg" onClick={() => add(product, qty)}>
+      {remaining > 0 && <QtyStepper value={quantity} max={remaining} onChange={setQty} />}
+      <button type="button" className="btn btn-primary btn-lg" disabled={remaining === 0} onClick={() => add(product, quantity)}>
         <i className="bi bi-bag-plus me-2" aria-hidden="true"></i>В корзину
       </button>
-      {has(product.id) && <Link className="btn btn-outline-primary btn-lg pop-in" to="/cart">Перейти в корзину</Link>}
+      {cartQty > 0 && <Link className="btn btn-outline-primary btn-lg pop-in" to="/cart">Перейти в корзину</Link>}
     </>
   );
 }
