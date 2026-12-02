@@ -4,7 +4,8 @@ import PageHeader from '../components/PageHeader.jsx';
 import Reveal from '../components/Reveal.jsx';
 import CountUp from '../components/CountUp.jsx';
 import { LogoMark } from '../components/Logo.jsx';
-import { company } from '../data/company.js';
+import { company, FREE_DELIVERY_FROM } from '../data/company.js';
+import { formatPrice } from '../utils/price.js';
 
 const stats = [
   { value: 7, suffix: '', label: 'лет на рынке' },
@@ -15,7 +16,7 @@ const stats = [
 
 const values = [
   { icon: 'bi-patch-check', title: 'Только оригинал', text: 'Работаем напрямую с официальными дистрибьюторами. На каждый товар — чек и фирменная гарантия.' },
-  { icon: 'bi-cash-stack', title: 'Честная цена', text: 'Цена на сайте — окончательная. Никаких скрытых наценок, доставка от 5 000 ₽ бесплатная.' },
+  { icon: 'bi-cash-stack', title: 'Честная цена', text: `Цена на сайте — окончательная. Никаких скрытых наценок, доставка от ${formatPrice(FREE_DELIVERY_FROM)} бесплатная.` },
   { icon: 'bi-person-heart', title: 'Поможем выбрать', text: 'Консультанты сами пользуются техникой, которую продают, и подскажут без навязывания.' },
   { icon: 'bi-arrow-repeat', title: 'Лёгкий возврат', text: '14 дней на возврат без лишних вопросов. Деньги вернём в тот же день.' }
 ];

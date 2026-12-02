@@ -4,7 +4,8 @@ import { useFavorites } from '../context/FavoritesContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useAccount } from '../context/AccountContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
-import { company } from '../data/company.js';
+import { company, FREE_DELIVERY_FROM } from '../data/company.js';
+import { formatPrice } from '../utils/price.js';
 import Logo from './Logo.jsx';
 import SearchModal from './SearchModal.jsx';
 
@@ -56,7 +57,7 @@ export default function Header() {
     <header className={`site-header ${scrolled ? 'is-scrolled' : ''}`}>
       <div className="topbar d-none d-md-block">
         <div className="container d-flex justify-content-between gap-3">
-          <span><i className="bi bi-truck me-2" aria-hidden="true"></i>Бесплатная доставка от 5 000 ₽</span>
+          <span><i className="bi bi-truck me-2" aria-hidden="true"></i>Бесплатная доставка от {formatPrice(FREE_DELIVERY_FROM)}</span>
           <span className="d-none d-lg-inline"><i className="bi bi-shield-check me-2" aria-hidden="true"></i>Гарантия на все товары от 12 месяцев</span>
           <a href={company.phone.href}><i className="bi bi-telephone me-2" aria-hidden="true"></i>{company.phone.text}</a>
         </div>

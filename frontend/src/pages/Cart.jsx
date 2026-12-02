@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
 import { useProducts } from '../context/ProductsContext.jsx';
+import { useToast } from '../context/ToastContext.jsx';
 import usePageMeta from '../hooks/usePageMeta.js';
 import PageHeader from '../components/PageHeader.jsx';
 import ProductImage from '../components/ProductImage.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import QtyStepper from '../components/QtyStepper.jsx';
+import CartTotals from '../components/CartTotals.jsx';
 import LoadState from '../components/LoadState.jsx';
 import Reveal from '../components/Reveal.jsx';
 import { formatPrice, pluralize } from '../utils/price.js';
@@ -15,8 +17,9 @@ export default function Cart() {
   usePageMeta('Корзина', 'Корзина интернет-магазина ТехноМаркет: проверьте товары, количество и стоимость доставки перед оформлением заказа.');
   const { products, status } = useProducts();
   const { lines, totals, setQty, removeItem, clear, MAX_QTY } = useCart();
+  const toast = useToast();
 
-  const left = Math.max(0, FREE_DELIVERY_FROM - totals.subtotal);
+  const left = totals.remainingForFreeDelivery;
   const progress = Math.min(100, Math.round((totals.subtotal / FREE_DELIVERY_FROM) * 100));
   const inCart = new Set(lines.map((l) => l.id));
   const recommended = products.filter((p) => p.isAvailable && !inCart.has(p.id)).sort((a, b) => b.rating - a.rating).slice(0, 4);
@@ -40,12 +43,15 @@ export default function Cart() {
                 <div className="cart-list">
                   <div className="cart-list__head">
                     <h2 className="h5 mb-0">Товары</h2>
-                    <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={clear}>
+                    <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => {
+                      clear();
+                      toast('Корзина очищена');
+                    }}>
                       <i className="bi bi-trash3 me-1" aria-hidden="true"></i>Очистить корзину
                     </button>
                   </div>
                   <ul className="list-unstyled mb-0">
-                    {lines.map(({ product, qty }) => (
+                    {lines.map(({ product, qty, amount }) => (
                       <li className="cart-item anim-fade-up" key={product.id}>
                         <Link to={`/product/${product.id}`} className="cart-item__media" tabIndex={-1} aria-hidden="true">
                           <ProductImage product={product} sizes="96px" className="cart-item__image" alt="" />
@@ -54,14 +60,17 @@ export default function Cart() {
                           <h3 className="cart-item__title"><Link to={`/product/${product.id}`}>{product.title}</Link></h3>
                           <p className="cart-item__unit">
                             {formatPrice(product.price)} / шт.
-                            {product.oldPrice > 0 && <s className="ms-2"><span className="visually-hidden">Старая цена: </span>{formatPrice(product.oldPrice)}</s>}
+                            {product.oldPrice > product.price && <s className="ms-2"><span className="visually-hidden">Старая цена: </span>{formatPrice(product.oldPrice)}</s>}
                           </p>
-                          <button type="button" className="cart-item__remove" onClick={() => removeItem(product.id)} aria-label={`Удалить из корзины: ${product.title}`}>
+                          <button type="button" className="cart-item__remove" onClick={() => {
+                            removeItem(product.id);
+                            toast(`«${product.title}» удалён из корзины`);
+                          }} aria-label={`Удалить из корзины: ${product.title}`}>
                             <i className="bi bi-x-lg" aria-hidden="true"></i><span>Удалить</span>
                           </button>
                         </div>
                         <QtyStepper value={qty} max={MAX_QTY} onChange={(v) => setQty(product.id, v)} label={`Количество: ${product.title}`} size="sm" />
-                        <p className="cart-item__sum" key={qty}>{formatPrice(product.price * qty)}</p>
+                        <p className="cart-item__sum" key={qty}>{formatPrice(amount)}</p>
                       </li>
                     ))}
                   </ul>
@@ -79,12 +88,7 @@ export default function Cart() {
                     </p>
                     <div className="free-delivery__track" aria-hidden="true"><span style={{ width: `${progress}%` }}></span></div>
                   </div>
-                  <dl className="summary__rows">
-                    <div><dt>Товары ({totals.count})</dt><dd>{formatPrice(totals.subtotal + totals.savings)}</dd></div>
-                    {totals.savings > 0 && <div className="summary__savings"><dt>Скидка</dt><dd>−{formatPrice(totals.savings)}</dd></div>}
-                    <div><dt>Доставка курьером</dt><dd>{totals.delivery ? formatPrice(totals.delivery) : 'Бесплатно'}</dd></div>
-                    <div className="summary__total"><dt>К оплате</dt><dd key={totals.total} className="value-flash">{formatPrice(totals.total)}</dd></div>
-                  </dl>
+                  <CartTotals totals={totals} deliveryLabel="Доставка курьером" announceTotal />
                   <Link className="btn btn-primary btn-lg w-100 mt-3" to="/checkout">Перейти к оформлению</Link>
                   <p className="summary__note"><i className="bi bi-shop me-1" aria-hidden="true"></i>Самовывоз из магазина — бесплатно</p>
                 </aside>

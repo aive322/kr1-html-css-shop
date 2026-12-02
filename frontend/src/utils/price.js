@@ -1,9 +1,15 @@
 // Функции из практической работы 15 (цена, скидка, статус, краткое описание),
 // перенесённые в React-версию.
 
-// 2500 -> «2 500 ₽»
+const rubles = new Intl.NumberFormat('ru-RU', {
+  style: 'currency',
+  currency: 'RUB',
+  trailingZeroDisplay: 'stripIfInteger'
+});
+
+// 2500 -> «2 500 ₽», 2500.5 -> «2 500,50 ₽».
 export function formatPrice(price) {
-  return `${new Intl.NumberFormat('ru-RU').format(price)} ₽`;
+  return rubles.format(price);
 }
 
 // Процент скидки по старой и текущей цене.
